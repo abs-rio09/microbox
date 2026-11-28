@@ -137,6 +137,11 @@ cmd_run() {
     [[ -x "$ROOTFS/bin/busybox" ]] || die "rootfs missing - run: sudo ./scripts/setup_rootfs.sh"
     [[ $# -eq 0 ]] && set -- /bin/sh
 
+    # one-line version of the command for messages and logs
+    local CMD_TXT="$*"
+    CMD_TXT=$(tr -s ' \t\n' ' ' <<< "$CMD_TXT")
+    CMD_TXT="${CMD_TXT% }"
+
     # ---- create the cgroup and set the limits ----
     BOX_ID=$(new_id)
     BOX_CG="$CG_ROOT/microbox_$BOX_ID"
@@ -147,16 +152,16 @@ cmd_run() {
     echo 0       > "$BOX_CG/memory.swap.max"            # no escaping to swap
     echo "$((CPU * 1000)) 100000" > "$BOX_CG/cpu.max"   # CPU quota per 100 ms
     echo "$PIDS" > "$BOX_CG/pids.max"                   # fork-bomb protection
-    echo "$(date +%s)|$*" > "$RUN_DIR/$BOX_ID"
+    echo "$(date +%s)|$CMD_TXT" > "$RUN_DIR/$BOX_ID"
 
     # ---- choose namespaces ----
     local NS=(--pid --fork --mount --uts --ipc) net_txt="none" tmo_txt="none"
     if (( NET )); then NS+=(--net); else net_txt="host"; fi
     (( TIMEOUT > 0 )) && tmo_txt="${TIMEOUT}s"
 
-    info "Box $BOX_ID started: $*"
+    info "Box $BOX_ID started: $CMD_TXT"
     info "Limits: RAM=$MEM  CPU=$CPU%  PIDS=$PIDS  TIME=$tmo_txt  NET=$net_txt"
-    log START "id=$BOX_ID mem=$MEM cpu=$CPU% pids=$PIDS timeout=$tmo_txt net=$net_txt cmd=$*"
+    log START "id=$BOX_ID mem=$MEM cpu=$CPU% pids=$PIDS timeout=$tmo_txt net=$net_txt cmd=$CMD_TXT"
 
     # ---- optional time limit: a timer kills the whole box ----
     if (( TIMEOUT > 0 )); then
@@ -169,8 +174,12 @@ cmd_run() {
     fi
 
     # ---- run the box ----
+    # The outer { } 2>/dev/null hides Bash's own "Killed" notice when the box
+    # is killed; the box itself still writes errors to the real stderr (fd 3).
     local start=$SECONDS STATUS=0
-    (
+    exec 3>&2
+    { (
+        exec 2>&3 3>&-
         echo "$BASHPID" > "$BOX_CG/cgroup.procs"   # join the cgroup; children inherit it
         exec env -i PATH=/bin:/sbin:/usr/bin:/usr/sbin TERM="${TERM:-xterm}" \
             HOME=/root PS1="[box-$BOX_ID] \w # " BOX_HOST="box-$BOX_ID" \
@@ -181,7 +190,8 @@ cmd_run() {
                 ip link set lo up 2>/dev/null || true   # loopback only
                 exec "$@"
             ' sh "$@"
-    ) || STATUS=$?
+    ) ; } 2>/dev/null || STATUS=$?
+    exec 3>&-
     local duration=$(( SECONDS - start ))
     stop_watcher
 
@@ -195,7 +205,8 @@ cmd_run() {
     if   [[ -f "$RUN_DIR/$BOX_ID.stopped" ]]; then reason="stopped by user"
     elif [[ -f "$RUN_DIR/$BOX_ID.timeout" ]]; then reason="time limit ${TIMEOUT}s reached"
     elif (( oom > 0 ));                     then reason="memory limit $MEM exceeded (OOM kill)"
-    else                                         reason="finished"
+    elif (( pid_hits > 0 && STATUS != 0 )); then reason="process limit $PIDS reached (fork blocked)"
+    else                                        reason="finished"
     fi
 
     # ---- report ----
