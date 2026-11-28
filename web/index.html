@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MicroBox Dashboard</title>
+<style>
+  :root {
+    --bg: #0f1419; --panel: #171e26; --line: #26313d; --text: #d7dee6;
+    --muted: #7d8a97; --accent: #3fb68b; --warn: #e0a030; --bad: #e0565b;
+    --mono: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.5 system-ui, "Ubuntu", sans-serif; }
+  header { display: flex; align-items: baseline; gap: 12px; padding: 18px 24px;
+           border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 20px; letter-spacing: .5px; }
+  header h1 span { color: var(--accent); }
+  header p { margin: 0; color: var(--muted); }
+  main { display: grid; grid-template-columns: 340px 1fr; gap: 18px; padding: 18px 24px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+  h2 { margin: 0 0 12px; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+  label { display: block; margin: 8px 0 3px; color: var(--muted); font-size: 12px; }
+  input, textarea { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+                    border-radius: 5px; padding: 7px 9px; font: 13px var(--mono); }
+  textarea { height: 70px; resize: vertical; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--muted); }
+  .check input { width: auto; }
+  button { cursor: pointer; border: 0; border-radius: 5px; padding: 8px 12px; font-weight: 600;
+           background: var(--accent); color: #062016; }
+  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); font-weight: 500; }
+  button.stop { background: var(--bad); color: #fff; padding: 5px 10px; }
+  #start { width: 100%; margin-top: 14px; padding: 10px; }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+  .presets button { font-size: 12px; padding: 5px 8px; }
+  #msg { min-height: 20px; margin-top: 8px; font-size: 13px; }
+  .err { color: var(--bad); } .ok { color: var(--accent); }
+  .right { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  .empty { color: var(--muted); padding: 8px 0; }
+  .box { border: 1px solid var(--line); border-radius: 6px; padding: 12px; margin-bottom: 10px; }
+  .box-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .box-id { font: 600 15px var(--mono); color: var(--accent); }
+  .box-cmd { font: 12px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meter { display: grid; grid-template-columns: 44px 1fr 120px; align-items: center; gap: 10px; margin-top: 8px; font-size: 12px; }
+  .bar { height: 10px; background: var(--bg); border-radius: 5px; overflow: hidden; }
+  .fill { height: 100%; width: 0; background: var(--accent); transition: width .5s, background .5s; }
+  .meta { margin-top: 6px; font-size: 12px; color: var(--muted); }
+  pre { margin: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 10px;
+        font: 12px/1.45 var(--mono); max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+  .run { margin-bottom: 12px; }
+  .run-head { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 12px; }
+  .tag { font: 600 11px var(--mono); padding: 1px 7px; border-radius: 10px; background: var(--line); }
+  .tag.live { background: var(--accent); color: #062016; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Micro<span>Box</span></h1>
+  <p>Lightweight Linux Container Sandbox: namespaces + chroot + cgroup v2</p>
+</header>
+
+<main>
+  <!-- ===== Left: start a box ===== -->
+  <section>
+    <h2>Start a box</h2>
+    <div class="presets" id="presets"></div>
+
+    <label for="cmd">Command (runs inside the box with /bin/sh -c)</label>
+    <textarea id="cmd">hostname; ps; ls /</textarea>
+
+    <div class="row">
+      <div><label for="mem">Memory limit</label><input id="mem" value="100M"></div>
+      <div><label for="cpu">CPU limit (%)</label><input id="cpu" type="number" min="1" max="100" value="50"></div>
+    </div>
+    <div class="row">
+      <div><label for="pids">Max processes</label><input id="pids" type="number" min="1" value="64"></div>
+      <div><label for="timeout">Time limit (s, 0 = none)</label><input id="timeout" type="number" min="0" value="0"></div>
+    </div>
+    <label class="check"><input id="net" type="checkbox"> Share host network (off = isolated)</label>
+
+    <button id="start">Start box</button>
+    <div id="msg"></div>
+  </section>
+
+  <div class="right">
+    <!-- ===== Running boxes ===== -->
+    <section>
+      <h2>Running boxes</h2>
+      <div id="boxes"><div class="empty">No running boxes.</div></div>
+    </section>
+
+    <!-- ===== Recent runs (output) ===== -->
+    <section>
+      <h2>Recent runs</h2>
+      <div id="runs"><div class="empty">Nothing started from the dashboard yet.</div></div>
+    </section>
+
+    <!-- ===== Log ===== -->
+    <section>
+      <h2>Log</h2>
+      <pre id="logs">Loading...</pre>
+    </section>
+  </div>
+</main>
+
+<script>
+// ---------- Demo presets ----------
+const PRESETS = [
+  { name: "Isolation",     cmd: "echo hostname: $(hostname); ps; ls /; ip link", mem: "100M", cpu: 50, pids: 64, timeout: 0 },
+  { name: "Memory (slow)", cmd: 'x=; while :; do x="$x$(head -c 1000000 /dev/zero | tr "\\0" a)"; sleep 0.3; done',
+                           mem: "50M", cpu: 50, pids: 64, timeout: 60 },
+  { name: "Memory (fast)", cmd: 'x=$(head -c 200000000 /dev/zero | tr "\\0" a); echo NOT stopped', mem: "50M", cpu: 50, pids: 64, timeout: 0 },
+  { name: "CPU 20%",       cmd: "while :; do :; done", mem: "100M", cpu: 20, pids: 64, timeout: 20 },
+  { name: "Fork bomb",     cmd: "for i in $(seq 50); do sleep 5 & done; wait", mem: "100M", cpu: 50, pids: 20, timeout: 0 },
+  { name: "Network",       cmd: 'ping -c 2 -W 2 8.8.8.8 || echo ">> No network: box is isolated"', mem: "100M", cpu: 50, pids: 64, timeout: 0 },
+  { name: "Long sleep",    cmd: "sleep 300", mem: "100M", cpu: 50, pids: 64, timeout: 0 },
+];
+
+const $ = id => document.getElementById(id);
+const presetsEl = $("presets");
+PRESETS.forEach(p => {
+  const b = document.createElement("button");
+  b.className = "ghost";
+  b.textContent = p.name;
+  b.onclick = () => {
+    $("cmd").value = p.cmd; $("mem").value = p.mem; $("cpu").value = p.cpu;
+    $("pids").value = p.pids; $("timeout").value = p.timeout; $("net").checked = false;
+  };
+  presetsEl.appendChild(b);
+});
+
+// ---------- Helpers ----------
+async function api(path, body) {
+  const opts = body ? { method: "POST", headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(body) } : {};
+  const res = await fetch(path, opts);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || data.message || res.statusText);
+  return data;
+}
+function showMsg(text, ok) { const m = $("msg"); m.textContent = text; m.className = ok ? "ok" : "err"; }
+function mb(bytes) { return (bytes / 1048576).toFixed(1) + "M"; }
+function fmtTime(s) { return s >= 60 ? Math.floor(s / 60) + "m" + String(s % 60).padStart(2, "0") + "s" : s + "s"; }
+function barColor(pct) { return pct >= 90 ? "var(--bad)" : pct >= 70 ? "var(--warn)" : "var(--accent)"; }
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+
+function meter(label, pct, text) {
+  const row = el("div", "meter");
+  row.appendChild(el("span", "", label));
+  const bar = el("div", "bar"), fill = el("div", "fill");
+  fill.style.width = Math.min(100, pct).toFixed(1) + "%";
+  fill.style.background = barColor(pct);
+  bar.appendChild(fill);
+  row.appendChild(bar);
+  row.appendChild(el("span", "", text));
+  return row;
+}
+
+// ---------- Start / stop ----------
+$("start").onclick = async () => {
+  try {
+    const r = await api("/api/run", {
+      cmd: $("cmd").value, mem: $("mem").value, cpu: $("cpu").value,
+      pids: $("pids").value, timeout: $("timeout").value, net: $("net").checked,
+    });
+    showMsg("Box " + r.id + " started.", true);
+    refresh();
+  } catch (e) { showMsg(e.message, false); }
+};
+
+async function stopBox(id) {
+  try { await api("/api/stop", { id }); showMsg("Box " + id + " stopped.", true); refresh(); }
+  catch (e) { showMsg(e.message, false); }
+}
+
+// ---------- Live view ----------
+const prevCpu = {};   // id -> {usec, t}: used to compute CPU % between refreshes
+
+function renderBoxes(boxes) {
+  const wrap = $("boxes");
+  wrap.replaceChildren();
+  if (!boxes.length) { wrap.appendChild(el("div", "empty", "No running boxes.")); return; }
+  const now = performance.now();
+  boxes.forEach(b => {
+    // CPU % of one core = used CPU time / real time passed
+    let cpuPct = 0;
+    const p = prevCpu[b.id];
+    if (p) cpuPct = (b.cpu_usec - p.usec) / ((now - p.t) * 1000) * 100;
+    prevCpu[b.id] = { usec: b.cpu_usec, t: now };
+
+    const card = el("div", "box");
+    const head = el("div", "box-head");
+    const left = el("div");
+    left.appendChild(el("div", "box-id", b.id));
+    left.appendChild(el("div", "box-cmd", b.cmd));
+    const stop = el("button", "stop", "Stop");
+    stop.onclick = () => stopBox(b.id);
+    head.appendChild(left); head.appendChild(stop);
+    card.appendChild(head);
+
+    const memPct = b.mem_max ? b.mem / b.mem_max * 100 : 0;
+    card.appendChild(meter("RAM", memPct, mb(b.mem) + " / " + (b.mem_max ? mb(b.mem_max) : "max")));
+    card.appendChild(meter("CPU", cpuPct / b.cpu_max * 100, Math.max(0, cpuPct).toFixed(1) + "% / " + b.cpu_max + "%"));
+    card.appendChild(el("div", "meta", "Processes: " + b.pids + "   ·   Uptime: " + fmtTime(b.uptime)));
+    wrap.appendChild(card);
+  });
+}
+
+function renderRuns(runs) {
+  const wrap = $("runs");
+  wrap.replaceChildren();
+  if (!runs.length) { wrap.appendChild(el("div", "empty", "Nothing started from the dashboard yet.")); return; }
+  runs.slice(0, 6).forEach(r => {
+    const box = el("div", "run");
+    const head = el("div", "run-head");
+    head.appendChild(el("span", "", "Box " + r.id + "  ·  " + r.cmd.slice(0, 60)));
+    head.appendChild(el("span", r.done ? "tag" : "tag live", r.done ? "exit " + r.status : "running"));
+    box.appendChild(head);
+    box.appendChild(el("pre", "", r.lines.join("\n")));
+    wrap.appendChild(box);
+  });
+}
+
+async function refresh() {
+  try {
+    const [boxes, runs, logs] = await Promise.all([api("/api/boxes"), api("/api/runs"), api("/api/logs")]);
+    renderBoxes(boxes);
+    renderRuns(runs);
+    $("logs").textContent = logs.lines.join("\n") || "No logs yet.";
+  } catch (e) { showMsg("Server error: " + e.message, false); }
+}
+
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>

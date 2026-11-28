@@ -76,6 +76,21 @@ sudo ./scripts/demo.sh
 To demo `list` and `stop`, use two terminals: start a box in the first one, then
 run `list` and `stop <ID>` in the second.
 
+## Web dashboard
+
+A browser user interface on top of `microbox.sh`. All OS work is still done by the
+shell script; the Python server (standard library only) just calls it.
+
+```bash
+sudo python3 web/server.py        # then open http://127.0.0.1:8080
+```
+
+- Start boxes with a form (or one-click demo presets)
+- Live RAM and CPU bars for every running box, with a **Stop** button
+- Output of recent runs and the MicroBox log
+
+The server listens only on `127.0.0.1`, so it is not reachable from other computers.
+
 ## How it works
 
 ```
@@ -100,6 +115,9 @@ Project(Microbox)/
 |- scripts/
 |  |- setup_rootfs.sh     builds the root file system
 |  '- demo.sh             step-by-step feature demo
+|- web/
+|  |- server.py           dashboard server (Python standard library)
+|  '- index.html          dashboard page
 |- rootfs/                box file system (generated, not in Git)
 |- logs/microbox.log      run history (generated, not in Git)
 '- README.md

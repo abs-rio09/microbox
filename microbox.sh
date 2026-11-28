@@ -48,7 +48,7 @@ Usage: sudo ./microbox.sh <command> [options]
 
 Commands:
   run [options] [cmd...]   start a new box (default cmd: /bin/sh)
-  list                     show running boxes
+  list [-j]                show running boxes (-j: JSON output)
   stop <ID>                kill a running box
   logs [N]                 show the last N log lines (default 20)
   help                     show this help
@@ -78,6 +78,18 @@ check_system() {
         [[ "$ctrl" == *" $c "* ]] || die "cgroup controller '$c' is not enabled"
     done
     mkdir -p "$LOG_DIR" "$RUN_DIR"
+    prune_orphans
+}
+
+prune_orphans() {   # remove leftover box cgroups: no processes and no run file
+    local cg id
+    for cg in "$CG_ROOT"/microbox_*; do
+        [[ -d "$cg" ]] || continue
+        id=${cg##*_}
+        if [[ ! -s "$cg/cgroup.procs" && ! -f "$RUN_DIR/$id" ]]; then
+            rmdir "$cg" 2>/dev/null || true
+        fi
+    done
 }
 
 new_id() {   # random 4-hex-digit ID that is not in use
@@ -146,13 +158,13 @@ cmd_run() {
     BOX_ID=$(new_id)
     BOX_CG="$CG_ROOT/microbox_$BOX_ID"
     trap cleanup EXIT
+    echo "$(date +%s)|$CMD_TXT" > "$RUN_DIR/$BOX_ID"   # written first: marks the box as alive
     mkdir "$BOX_CG"
 
     echo "$MEM"  > "$BOX_CG/memory.max"                 # RAM limit
     echo 0       > "$BOX_CG/memory.swap.max"            # no escaping to swap
     echo "$((CPU * 1000)) 100000" > "$BOX_CG/cpu.max"   # CPU quota per 100 ms
     echo "$PIDS" > "$BOX_CG/pids.max"                   # fork-bomb protection
-    echo "$(date +%s)|$CMD_TXT" > "$RUN_DIR/$BOX_ID"
 
     # ---- choose namespaces ----
     local NS=(--pid --fork --mount --uts --ipc) net_txt="none" tmo_txt="none"
@@ -224,9 +236,44 @@ cmd_run() {
 }
 
 # ---------------------------------------------------------------------
+# list -j: running boxes as JSON (used by the web dashboard)
+# ---------------------------------------------------------------------
+json_escape() {
+    local s=${1//\\/\\\\}
+    s=${s//\"/\\\"}
+    printf '%s' "${s//$'\t'/ }"
+}
+
+cmd_list_json() {
+    local cg id procs mem mem_max cpu_q cpu_us start cmd now sep=""
+    now=$(date +%s)
+    printf '['
+    for cg in "$CG_ROOT"/microbox_*; do
+        [[ -d "$cg" ]] || continue
+        id=${cg##*_}
+        procs=$(wc -l < "$cg/cgroup.procs")
+        mem=$(cat "$cg/memory.current")
+        mem_max=$(cat "$cg/memory.max")
+        [[ "$mem_max" == "max" ]] && mem_max=null
+        cpu_q=$(awk '{ if ($1 == "max") print 100; else print $1 / 1000 }' "$cg/cpu.max")
+        cpu_us=$(awk '/^usage_usec /{ print $2 }' "$cg/cpu.stat")
+        start=$now
+        cmd="?"
+        if [[ -f "$RUN_DIR/$id" ]]; then
+            IFS='|' read -r start cmd < "$RUN_DIR/$id"
+        fi
+        printf '%s{"id":"%s","pids":%s,"mem":%s,"mem_max":%s,"cpu_max":%s,"cpu_usec":%s,"uptime":%s,"cmd":"%s"}' \
+            "$sep" "$id" "$procs" "$mem" "$mem_max" "$cpu_q" "$cpu_us" "$((now - start))" "$(json_escape "$cmd")"
+        sep=","
+    done
+    printf ']\n'
+}
+
+# ---------------------------------------------------------------------
 # list: show running boxes (read live from their cgroups)
 # ---------------------------------------------------------------------
 cmd_list() {
+    if [[ "${1:-}" == "-j" ]]; then cmd_list_json; return; fi
     local found=0 cg id procs mem mem_max cpu_max cpu_s start cmd now fmt
     now=$(date +%s)
     fmt='%-6s %-5s %-9s %-8s %-8s %-9s %-8s %s\n'
@@ -292,7 +339,7 @@ esac
 check_system
 case "$CMD" in
     run)  cmd_run "$@" ;;
-    list) cmd_list ;;
+    list) cmd_list "$@" ;;
     stop) cmd_stop "$@" ;;
     logs) cmd_logs "$@" ;;
     *)    echo "Unknown command: $CMD" >&2; usage ;;

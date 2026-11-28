@@ -1,2 +1,3 @@
 logs/
 rootfs/
+__pycache__/
