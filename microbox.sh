@@ -50,6 +50,7 @@ Commands:
   run [options] [cmd...]   start a new box (default cmd: /bin/sh)
   list [-j]                show running boxes (-j: JSON output)
   stop <ID>                kill a running box
+  exec <ID> [cmd...]       open a shell (or run cmd) inside a running box
   logs [N]                 show the last N log lines (default 20)
   help                     show this help
 
@@ -64,6 +65,7 @@ Examples:
   sudo ./microbox.sh run
   sudo ./microbox.sh run -m 50M -c 20 -t 60 /bin/sh
   sudo ./microbox.sh list
+  sudo ./microbox.sh exec 3fa2
   sudo ./microbox.sh stop 3fa2
 EOF
     exit "${1:-1}"
@@ -86,7 +88,8 @@ prune_orphans() {   # remove leftover box cgroups: no processes and no run file
     for cg in "$CG_ROOT"/microbox_*; do
         [[ -d "$cg" ]] || continue
         id=${cg##*_}
-        if [[ ! -s "$cg/cgroup.procs" && ! -f "$RUN_DIR/$id" ]]; then
+        # note: /sys files always report a size, so read the content instead
+        if [[ -z "$(cat "$cg/cgroup.procs" 2>/dev/null)" && ! -f "$RUN_DIR/$id" ]]; then
             rmdir "$cg" 2>/dev/null || true
         fi
     done
@@ -316,6 +319,37 @@ cmd_stop() {
 }
 
 # ---------------------------------------------------------------------
+# exec: open a shell (or run a command) inside a running box
+# ---------------------------------------------------------------------
+cmd_exec() {
+    [[ $# -ge 1 ]] || usage
+    local id="$1" cg pid p target=""
+    shift
+    cg="$CG_ROOT/microbox_$id"
+    [[ "$id" =~ ^[0-9a-f]{4}$ && -d "$cg" ]] || die "no running box with ID $id"
+    [[ $# -eq 0 ]] && set -- /bin/sh
+
+    # find a process of the box that lives in the box's own PID namespace
+    for pid in $(cat "$cg/cgroup.procs"); do
+        p=$(readlink "/proc/$pid/ns/pid" 2>/dev/null) || continue
+        if [[ "$p" != "$(readlink /proc/self/ns/pid)" ]]; then
+            target=$pid
+            break
+        fi
+    done
+    [[ -n "$target" ]] || die "box $id has no running process to join"
+
+    info "Entering box $id (process $target): $*"
+    log EXEC "id=$id cmd=$*"
+    (
+        echo "$BASHPID" > "$cg/cgroup.procs"   # same RAM/CPU/PIDS limits as the box
+        # -a: join all its namespaces, -r/-w: use its root and work folder
+        exec nsenter -t "$target" -a -r -w \
+            env -i PATH=/bin HOME=/root TERM="${TERM:-xterm}" PS1="[box-$id exec] \w # " "$@"
+    )
+}
+
+# ---------------------------------------------------------------------
 # logs: show the last N log lines
 # ---------------------------------------------------------------------
 cmd_logs() {
@@ -341,6 +375,7 @@ case "$CMD" in
     run)  cmd_run "$@" ;;
     list) cmd_list "$@" ;;
     stop) cmd_stop "$@" ;;
+    exec) cmd_exec "$@" ;;
     logs) cmd_logs "$@" ;;
     *)    echo "Unknown command: $CMD" >&2; usage ;;
 esac

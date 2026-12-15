@@ -21,6 +21,7 @@ Linux kernel features as Docker (namespaces and cgroups), with nothing hidden.
 | Fork-bomb protection | cgroup v2 `pids.max` | Process creation (`fork`) |
 | Time limit | A timer kills the box through `cgroup.kill` | Signals, process termination |
 | Management | `list`, `stop`, `logs` commands and a usage report on exit | System administration |
+| Enter a running box | `exec` joins the box's namespaces with `nsenter`, like `docker exec` | Namespaces |
 
 ## Requirements
 
@@ -40,6 +41,7 @@ sudo ./scripts/setup_rootfs.sh     # builds rootfs/ (BusyBox + /dev files)
 sudo ./microbox.sh run [options] [command...]   # start a box (default: /bin/sh)
 sudo ./microbox.sh list                         # running boxes and live usage
 sudo ./microbox.sh stop <ID>                    # kill a box
+sudo ./microbox.sh exec <ID> [cmd...]           # open a shell inside a running box
 sudo ./microbox.sh logs [N]                     # last N log lines
 sudo ./microbox.sh help
 ```
@@ -82,7 +84,7 @@ A browser user interface on top of `microbox.sh`. All OS work is still done by t
 shell script; the Python server (standard library only) just calls it.
 
 ```bash
-sudo python3 web/server.py        # then open http://127.0.0.1:8080
+sudo python3 web/server.py        # then open http://127.0.0.1:8765
 ```
 
 - Start boxes with a form (or one-click demo presets)
